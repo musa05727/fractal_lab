@@ -18,6 +18,7 @@ compute_image() was modified to compute the images using multithreading. A struc
 # Runtime Results
 
 ![Table of #thread and #process](cpelab12.png)
+
 Muliprocessing seems to have a bigger impact because the runtime drastically decreases when the number of process increased by 1 as shown in the table. The difference between the runtime with 1 process/1 thread and 20 process/1 thread was 23 seconds. This is because multiprocessing allowed multiple images to be generated simultaneously, while multithreading divided individual images into regions. 
 
 There was two "sweet spots": 5 processes and 20 threads, 10 processes and 10 threads. 
