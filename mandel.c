@@ -15,12 +15,24 @@
 #include "jpegrw.h"
 #include <sys/wait.h>
 #include <math.h>
+#include <pthread.h>
+
+struct thread_args{
+	imgRawImage *img;
+    double xmin;
+    double xmax;
+    double ymin;
+    double ymax;
+    int max;
+    int start;
+    int end;
+};
 
 // local routines
 static int iteration_to_color( int i, int max );
 static int iterations_at_point( double x, double y, int max );
 static void compute_image( imgRawImage *img, double xmin, double xmax,
-									double ymin, double ymax, int max );
+									double ymin, double ymax, int max, int num_threads);
 static void show_help();
 
 
@@ -38,11 +50,12 @@ int main( int argc, char *argv[] )
 	int    image_height = 1000;
 	int    max = 1000;
 	int    process_num = 1;
+	int    threads_num = 1; 
 
 	// For each command line argument given,
 	// override the appropriate configuration value.
 
-	while((c = getopt(argc,argv,"x:y:s:W:H:m:n:h"))!=-1) {
+	while((c = getopt(argc,argv,"x:y:s:W:H:m:n:t:h"))!=-1) {
 		switch(c) 
 		{
 			case 'x':
@@ -66,6 +79,9 @@ int main( int argc, char *argv[] )
 			case 'n':
 				process_num = atoi(optarg); 
 				break; 
+			case 't':
+				threads_num = atoi(optarg); 
+				break;
 			case 'h':
 				show_help();
 				exit(1);
@@ -77,7 +93,10 @@ int main( int argc, char *argv[] )
 
 	int num_of_children = 0; 
 	int pid; 
-	
+	if(threads_num > 20 ){
+		printf("Threads must be less than or equal to 20.\n"); 
+		exit(EXIT_FAILURE); 
+	}
 	for(int i = 0; i < 50; i++){
 		if(num_of_children == process_num){
             if(wait(NULL) == -1){
@@ -109,7 +128,7 @@ int main( int argc, char *argv[] )
 			setImageCOLOR(img,0);
 
 			// Compute the Mandelbrot image
-			compute_image(img,xcenter-xscale/2,xcenter+xscale/2,ycenter-yscale/2,ycenter+yscale/2,max);
+			compute_image(img,xcenter-xscale/2,xcenter+xscale/2,ycenter-yscale/2,ycenter+yscale/2,max, threads_num);
 
 			// Save the image in the stated file.
 			
@@ -168,34 +187,54 @@ int iterations_at_point( double x, double y, int max )
 	return iter;
 }
 
+void *worker(void *arg){
+	int i, j; 
+	struct thread_args *data = arg; 
+
+	int width = data->img->width; 
+	int height = data->img->height; 
+	for(j = data->start; j < data->end; j++) {
+
+		for(i=0;i<width;i++) {
+
+			// Determine the point in x,y space for that pixel.
+			double x = data->xmin + i*(data->xmax - data->xmin)/width;
+			double y = data->ymin + j*(data->ymax - data->ymin)/height;
+
+			// Compute the iterations at that point.
+			int iters = iterations_at_point(x,y,data->max);
+
+			// Set the pixel in the bitmap.
+			setPixelCOLOR(data->img,i,j,iteration_to_color(iters,data->max));
+		}
+	}
+	return NULL; 
+}
+
 /*
 Compute an entire Mandelbrot image, writing each point to the given bitmap.
 Scale the image to the range (xmin-xmax,ymin-ymax), limiting iterations to "max"
 */
 
-void compute_image(imgRawImage* img, double xmin, double xmax, double ymin, double ymax, int max )
-{
-	int i,j;
+void compute_image(imgRawImage* img, double xmin, double xmax, double ymin, double ymax, int max, int num_threads){
+	pthread_t threads[20]; 
+	struct thread_args args[20]; 
 
-	int width = img->width;
-	int height = img->height;
+	for(int i = 0; i < num_threads; i++) {
+		args[i].img = img;
+		args[i].xmin = xmin;
+		args[i].xmax = xmax;
+		args[i].ymin = ymin;
+		args[i].ymax = ymax;
+		args[i].max = max;
 
-	// For every pixel in the image...
+		args[i].start = i * img->height / num_threads;
+		args[i].end = (i + 1) * img->height / num_threads;
 
-	for(j=0;j<height;j++) {
-
-		for(i=0;i<width;i++) {
-
-			// Determine the point in x,y space for that pixel.
-			double x = xmin + i*(xmax-xmin)/width;
-			double y = ymin + j*(ymax-ymin)/height;
-
-			// Compute the iterations at that point.
-			int iters = iterations_at_point(x,y,max);
-
-			// Set the pixel in the bitmap.
-			setPixelCOLOR(img,i,j,iteration_to_color(iters,max));
-		}
+		pthread_create(&threads[i], NULL, worker, &args[i]);
+	}
+	for(int i = 0; i < num_threads; i++) {
+    	pthread_join(threads[i], NULL);
 	}
 }
 
